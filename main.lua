@@ -5,6 +5,10 @@ Hooks ReaderDictionary.rawSdcv and answers exact-search lookups with the
 in-process StarDict engine (see engine.lua). Fuzzy searches, special query
 syntax, unsupported dictionaries, and any engine error fall through to the
 original sdcv code path, so lookups can never break — only speed up.
+
+On an exact miss the engine also retries a few cheap English base-form
+candidates (streets → street), so inflected words still resolve without a
+slow fuzzy search — the one intentional behavior addition over sdcv --exact.
 ]]
 
 local DataStorage = require("datastorage")

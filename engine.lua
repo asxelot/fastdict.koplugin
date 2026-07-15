@@ -83,6 +83,76 @@ local function is_special(word)
         or word:find("[*?\\]") ~= nil
 end
 
+-- Cheap English de-inflection. Exact search does no stemming (that is sdcv's
+-- fuzzy search's job), so inflected surface forms from the book text -- streets,
+-- studied, running -- miss a dictionary keyed by base forms. When the exact
+-- lookup finds nothing, we generate a few base-form candidates and try each
+-- exactly; the first that resolves to a real entry wins. Candidates that don't
+-- resolve add nothing, so over-generation is harmless. This is a deliberate,
+-- lightweight deviation from sdcv's --exact-search (which would also miss these):
+-- it recovers the common inflections without paying for a full fuzzy search.
+-- Non-ASCII scripts never match these ASCII suffix rules, so they are unaffected.
+-- Order: most specific rule first. Returns alternate forms only (the original
+-- surface form has already been looked up by the caller).
+local function deinflect(w)
+    local out, seen = {}, {}
+    local n = #w
+    local function add(s)
+        if s and #s >= 3 and s ~= w and not seen[s] then
+            seen[s] = true
+            out[#out + 1] = s
+        end
+    end
+    if n >= 5 and w:sub(-3) == "ies" then
+        add(w:sub(1, n - 3) .. "y")            -- studies -> study
+    end
+    if n >= 5 and w:sub(-2) == "es" then
+        add(w:sub(1, n - 2))                   -- boxes -> box
+    end
+    if n >= 4 and w:sub(-1) == "s" then
+        add(w:sub(1, n - 1))                   -- streets -> street
+    end
+    if n >= 5 and w:sub(-2) == "ly" then
+        add(w:sub(1, n - 2))                   -- splendidly -> splendid
+    end
+    if n >= 5 and w:sub(-2) == "ed" then
+        add(w:sub(1, n - 1))                   -- glimpsed -> glimpse
+        add(w:sub(1, n - 2))                   -- walked -> walk
+        if w:sub(n - 2, n - 2) == w:sub(n - 3, n - 3) then
+            add(w:sub(1, n - 3))               -- stopped -> stop
+        end
+    end
+    if n >= 6 and w:sub(-3) == "ing" then
+        add(w:sub(1, n - 3))                   -- hurrying -> hurry
+        add(w:sub(1, n - 3) .. "e")            -- making -> make
+        if w:sub(n - 3, n - 3) == w:sub(n - 4, n - 4) then
+            add(w:sub(1, n - 4))               -- running -> run
+        end
+    end
+    return out
+end
+M._deinflect = deinflect -- exposed for tests
+
+-- Look up one surface form across the ordered dictionaries.
+-- @return per-word result array on success, or nil, reason when a dict lookup
+--   errors and the whole call must defer to sdcv (the dict is quarantined).
+local function lookup_form(order, word)
+    local per = {}
+    for _, d in ipairs(order) do
+        local ok, entries = pcall(d.lookup, d, word)
+        if not ok then
+            -- quarantine this dictionary and let sdcv answer the call
+            d.supported = false
+            d.unsupported_reason = "lookup error: " .. tostring(entries)
+            return nil, "dictionary failed, deferring to sdcv: " .. tostring(entries)
+        end
+        for _, r in ipairs(entries) do
+            per[#per + 1] = { dict = d.bookname, word = r.word, definition = r.definition }
+        end
+    end
+    return per
+end
+
 --- Batched exact lookup.
 -- @param words array of query strings
 -- @param dict_names optional array of booknames (KOReader's enabled dicts, in
@@ -127,17 +197,22 @@ function Engine:lookup_words(words, dict_names)
     end
     local all = {}
     for wi, word in ipairs(words) do
-        local per = {}
-        for _, d in ipairs(order) do
-            local ok, entries = pcall(d.lookup, d, word)
-            if not ok then
-                -- quarantine this dictionary and let sdcv answer the call
-                d.supported = false
-                d.unsupported_reason = "lookup error: " .. tostring(entries)
-                return nil, "dictionary failed, deferring to sdcv: " .. tostring(entries)
-            end
-            for _, r in ipairs(entries) do
-                per[#per + 1] = { dict = d.bookname, word = r.word, definition = r.definition }
+        local per, reason = lookup_form(order, word)
+        if not per then
+            return nil, reason
+        end
+        if #per == 0 then
+            -- Exact miss: retry cheap English base-form candidates so inflected
+            -- surface forms (streets -> street) resolve without a fuzzy search.
+            for _, cand in ipairs(deinflect(word)) do
+                local cper, creason = lookup_form(order, cand)
+                if not cper then
+                    return nil, creason
+                end
+                if #cper > 0 then
+                    per = cper
+                    break
+                end
             end
         end
         all[wi] = per

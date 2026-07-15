@@ -96,6 +96,45 @@ T.add("engine: rebuild_all clears quarantine and rebuilds caches", function()
     f:close()
 end)
 
+T.add("engine: de-inflection generates base-form candidates", function()
+    local d = engine_mod._deinflect
+    -- helper: is `base` among the candidates for `w`?
+    local function has(w, base)
+        for _, c in ipairs(d(w)) do if c == base then return true end end
+        return false
+    end
+    assert(has("streets", "street"), "plural -s")
+    assert(has("boxes", "box"), "plural -es")
+    assert(has("studies", "study"), "plural -ies -> y")
+    assert(has("walked", "walk"), "past -ed")
+    assert(has("glimpsed", "glimpse"), "past -ed -> e")
+    assert(has("stopped", "stop"), "doubled consonant -ed")
+    assert(has("running", "run"), "doubled consonant -ing")
+    assert(has("making", "make"), "-ing -> e")
+    assert(has("splendidly", "splendid"), "adverb -ly")
+    -- the original form is never re-emitted, and too-short stems are dropped
+    for _, c in ipairs(d("streets")) do T.eq(c ~= "streets", true) end
+    T.eq(#d("as"), 0, "too short to de-inflect")
+    T.eq(#d("cat"), 0, "no inflection suffix")
+end)
+
+T.add("engine: exact miss falls back to de-inflected lookup", function()
+    local e = new_engine()
+    -- the 'plain' fixture dict has 'cat'/'dog' and NO .syn, so an inflected
+    -- form only resolves via de-inflection.
+    local res = assert(e:lookup_words({ "cats" }))
+    T.eq(#res[1], 1, "cats resolves to cat via de-inflection")
+    T.eq(res[1][1].word, "cat")
+    local res2 = assert(e:lookup_words({ "dogs" }))
+    T.eq(res2[1][1].word, "dog")
+    -- an exact hit is never overridden by a de-inflected form
+    local res3 = assert(e:lookup_words({ "apples" })) -- 'apples' is a real .syn entry
+    T.eq(res3[1][1].word, "apple")
+    -- a genuine miss still returns empty (no spurious candidate match)
+    local res4 = assert(e:lookup_words({ "nope" }))
+    T.eq(#res4[1], 0)
+end)
+
 T.add("engine: empty dict dir defers to sdcv", function()
     local tmp = os.tmpname()
     os.remove(tmp)

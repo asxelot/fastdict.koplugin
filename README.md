@@ -24,13 +24,24 @@ that scan alone costs seconds per tap on an e-reader.
 
 ## Install (Kindle)
 
-1. Copy `fastdict.koplugin/` (only `_meta.lua`, `main.lua`, `engine.lua`,
-   `stardict.lua`, `dictzip.lua` are needed) to
-   `/mnt/us/koreader/plugins/fastdict.koplugin/`.
-2. Restart KOReader.
-3. Optional: menu → Search → FastDict → "Build index caches now"
+1. Download **`fastdict.koplugin.zip`** from the
+   [latest release](https://github.com/asxelot/fastdict.koplugin/releases/latest)
+   and unzip it. It expands to a correctly-named `fastdict.koplugin/` folder —
+   no renaming needed.
+2. Copy that folder to `/mnt/us/koreader/plugins/fastdict.koplugin/`.
+3. Restart KOReader.
+4. Optional: menu → Search → FastDict → "Build index caches now"
    (otherwise caches build on the first lookup; a one-time few-second wait
    for very large dictionaries).
+
+<details>
+<summary>Install from source instead</summary>
+
+`git clone` this repo (or **Code → Download ZIP** and unzip, then strip the
+`-main` suffix so the folder ends in `.koplugin`). Only `_meta.lua`,
+`main.lua`, `engine.lua`, `stardict.lua` and `dictzip.lua` are needed at
+runtime.
+</details>
 
 ## Not supported by the engine (served by sdcv instead)
 

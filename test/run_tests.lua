@@ -31,7 +31,7 @@ function T.run()
 end
 
 -- test files register into T; added in later tasks:
-for _, mod in ipairs({ "test_dictzip", "test_stardict", "test_engine" }) do
+for _, mod in ipairs({ "test_dictzip", "test_stardict", "test_engine", "test_morph_stemmer" }) do
     local ok, err = pcall(dofile, "test/" .. mod .. ".lua")
     if not ok and not tostring(err):match("No such file") and not tostring(err):match("cannot open") then
         error(err)

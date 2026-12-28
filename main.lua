@@ -6,9 +6,11 @@ in-process StarDict engine (see engine.lua). Fuzzy searches, special query
 syntax, unsupported dictionaries, and any engine error fall through to the
 original sdcv code path, so lookups can never break — only speed up.
 
-On an exact miss the engine also retries a few cheap English base-form
-candidates (streets → street), so inflected words still resolve without a
-slow fuzzy search — the one intentional behavior addition over sdcv --exact.
+On an exact miss the engine also retries a few high-precision morphological
+candidates for it, es, pt, fr, de, and en (gated by book/dictionary language,
+with capitalization guards for proper nouns), falling back to cheap English
+de-inflection when no language is tagged — the one intentional behavior
+addition over sdcv --exact.
 ]]
 
 local DataStorage = require("datastorage")
@@ -63,8 +65,9 @@ function FastDict:init()
         ReaderDictionary.rawSdcv = function(rd, words, dict_names, fuzzy_search, lookup_progress_msg)
             if settingEnabled() and not shared.session_disabled and not fuzzy_search then
                 local t0 = os.clock()
+                local doc_lang = rd and rd.ui and rd.ui.doc_props and rd.ui.doc_props.language
                 local ok, results_or_err, reason = pcall(function()
-                    return getEngine(rd):lookup_words(words, dict_names)
+                    return getEngine(rd):lookup_words(words, dict_names, { doc_lang = doc_lang })
                 end)
                 if ok then
                     if results_or_err then

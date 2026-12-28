@@ -16,11 +16,17 @@ that scan alone costs seconds per tap on an e-reader.
   sdcv path automatically. Lookups can never break, only speed up.
 - On an exact hit, results are byte-identical to `sdcv --exact-search` output
   (verified by `test/parity.py` against sdcv 0.5.5). On an exact **miss**, the
-  engine retries a few cheap English base-form candidates (`streets → street`,
-  `studies → study`, `walked → walk`, `running → run`) so inflected words still
-  resolve without turning on the slow fuzzy search. Only candidates that hit a
-  real headword are used, so this never invents results; irregular forms
-  (`went → go`) still need fuzzy search.
+  engine retries a few high-precision morphological candidates for **it, es, pt,
+  fr, de, and en** (e.g. `tenendosi → tenere`, `mirándolo → mirar`,
+  `fazê-lo → fazer`, `parlaient → parler`, `gemacht → machen`,
+  `running → run`). Language detection uses `doc_props.language` first and
+  falls back to active dictionaries' `.ifo` `lang=` header (source language
+  before `-`/`_`); capitalized words only receive unambiguous verbal/enclitic
+  transforms to avoid proper-noun false positives. When no language is tagged,
+  it falls back to lightweight English de-inflection (`streets → street`,
+  `studies → study`, `walked → walk`). Only candidates that hit a real headword
+  are used, so this never invents results; irregular forms (`went → go`) still
+  need fuzzy search.
 
 ## Install (Kindle)
 
@@ -39,7 +45,7 @@ that scan alone costs seconds per tap on an e-reader.
 
 `git clone` this repo (or **Code → Download ZIP** and unzip, then strip the
 `-main` suffix so the folder ends in `.koplugin`). Only `_meta.lua`,
-`main.lua`, `engine.lua`, `stardict.lua` and `dictzip.lua` are needed at
+`main.lua`, `engine.lua`, `morph_stemmer.lua`, `stardict.lua` and `dictzip.lua` are needed at
 runtime.
 </details>
 

@@ -8,6 +8,7 @@ ordering semantics as KOReader's sdcv invocation (-u bookname options).
 Pure LuaJIT; no unconditional KOReader dependencies.
 ]]
 
+local morph_stemmer = require("morph_stemmer")
 local stardict = require("stardict")
 
 local ok_lfs, lfs = pcall(require, "libs/libkoreader-lfs")
@@ -153,13 +154,45 @@ local function lookup_form(order, word)
     return per
 end
 
+local function has_any_result(all)
+    for i = 1, #all do
+        if all[i] and #all[i] > 0 then
+            return true
+        end
+    end
+    return false
+end
+
+-- Detect lookup language(s) from book metadata first, falling back to active
+-- dictionaries' .ifo lang= header (using the source language before '-'/'_').
+local function detect_langs(order, doc_lang)
+    local norm = morph_stemmer.normalizeLang(doc_lang)
+    if norm then
+        return { norm }
+    end
+    local langs, seen = {}, {}
+    for _, d in ipairs(order) do
+        local raw = d.info and d.info.lang
+        if type(raw) == "string" and raw ~= "" then
+            local lang_in = raw:match("^([^%-_]+)") or raw
+            local code = morph_stemmer.normalizeLang(lang_in)
+            if code and not seen[code] then
+                seen[code] = true
+                langs[#langs + 1] = code
+            end
+        end
+    end
+    return langs
+end
+
 --- Batched exact lookup.
 -- @param words array of query strings
 -- @param dict_names optional array of booknames (KOReader's enabled dicts, in
 --   priority order); nil or empty = all dictionaries, like sdcv without -u.
+-- @param opts optional table ({ doc_lang = string }) for on-miss language gating.
 -- @return results[i] = array of {dict, word, definition} for words[i],
 --   or nil, reason when this call must be answered by sdcv instead.
-function Engine:lookup_words(words, dict_names)
+function Engine:lookup_words(words, dict_names, opts)
     for _, w in ipairs(words) do
         if is_special(w) then
             return nil, "special query syntax: " .. w
@@ -201,21 +234,73 @@ function Engine:lookup_words(words, dict_names)
         if not per then
             return nil, reason
         end
-        if #per == 0 then
-            -- Exact miss: retry cheap English base-form candidates so inflected
-            -- surface forms (streets -> street) resolve without a fuzzy search.
-            for _, cand in ipairs(deinflect(word)) do
-                local cper, creason = lookup_form(order, cand)
-                if not cper then
-                    return nil, creason
+        all[wi] = per
+    end
+    if #order > 0 and #words > 0 and not has_any_result(all) then
+        local langs = detect_langs(order, opts and opts.doc_lang)
+        if #langs > 0 then
+            -- Inspect words[1] so proper-noun capitalization guards hold even
+            -- when KOReader passes { original, lowercased } in words[].
+            local w1 = words[1]
+            local tried = {}
+            for _, w in ipairs(words) do
+                tried[w] = true
+            end
+            local matched = false
+            for _, cand in ipairs(morph_stemmer.candidates(w1, langs, 5)) do
+                if not tried[cand] then
+                    tried[cand] = true
+                    local cper, creason = lookup_form(order, cand)
+                    if not cper then
+                        return nil, creason
+                    end
+                    if #cper > 0 then
+                        all[1] = cper
+                        matched = true
+                        break
+                    end
                 end
-                if #cper > 0 then
-                    per = cper
-                    break
+            end
+            if not matched and not morph_stemmer.isCapitalized(w1) then
+                local has_en = false
+                for _, code in ipairs(langs) do
+                    if code == "en" then
+                        has_en = true
+                        break
+                    end
+                end
+                if has_en then
+                    for _, cand in ipairs(deinflect(w1)) do
+                        if not tried[cand] then
+                            tried[cand] = true
+                            local cper, creason = lookup_form(order, cand)
+                            if not cper then
+                                return nil, creason
+                            end
+                            if #cper > 0 then
+                                all[1] = cper
+                                break
+                            end
+                        end
+                    end
+                end
+            end
+        else
+            -- Untagged dicts (no doc_lang and no .ifo lang=): preserve cheap
+            -- English de-inflection fallback.
+            for wi, word in ipairs(words) do
+                for _, cand in ipairs(deinflect(word)) do
+                    local cper, creason = lookup_form(order, cand)
+                    if not cper then
+                        return nil, creason
+                    end
+                    if #cper > 0 then
+                        all[wi] = cper
+                        break
+                    end
                 end
             end
         end
-        all[wi] = per
     end
     return all
 end
